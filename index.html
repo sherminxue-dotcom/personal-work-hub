@@ -1,0 +1,1390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#4f46e5" />
+  <title>我的工作台</title>
+  <!-- 跨设备同步层：透明包装 localStorage，把待办/晨报/小结等同步到远端存储 -->
+  <script src="sync.js"></script>
+  <style>
+  /* =========================================================
+     设计系统 · 现代克制暗色生产力 App
+     — 中性深灰层次 + 单一品牌紫点缀 + 语义色，8pt 间距
+     — 与手机版 mobile.html 同一套视觉语言（令牌对齐）
+     — 仅视觉层重写，DOM id / class / JS 逻辑均未改动
+     ========================================================= */
+  :root{
+    /* 背景与表面（中性深灰，无紫大面积） */
+    --bg:#0B0B10;
+    --panel:#15151C;       /* 主要面板 */
+    --panel-2:#1C1C25;     /* 次级区域 / 输入 */
+    --surface-3:#232330;   /* hover / 高亮 */
+
+    /* 文字 */
+    --text:#F5F5F7;          /* Primary */
+    --text-soft:#C9C9D4;     /* 次要正文 */
+    --muted:#9898A6;         /* Secondary / meta */
+    --faint:#6B6B77;         /* 最弱（占位/图标描边） */
+
+    /* 描边（暗色细分隔线） */
+    --border:rgba(255,255,255,.07);
+    --border-strong:rgba(255,255,255,.12);
+
+    /* 唯一品牌色：克制紫（仅小面积 / 主操作 / 激活态） */
+    --accent:#7557FF;
+    --accent-600:#8A6DFF;
+    --accent-700:#6A4BE0;
+    --accent-soft:rgba(117,87,255,.16);
+    --accent-soft-2:rgba(117,87,255,.10);
+    --accent-line:rgba(117,87,255,.32);
+
+    /* 语义色（仅小面积 badge / 状态） */
+    --high:#FF5C5C;  --high-soft:rgba(255,92,92,.14);
+    --mid:#E8B23A;   --mid-soft:rgba(232,178,58,.14);
+    --low:#3FC77A;   --low-soft:rgba(63,199,122,.14);
+    --info:#3FA9F5;
+
+    /* 阴影（暗色环境：极轻，靠层次而非投影） */
+    --shadow-sm:0 1px 2px rgba(0,0,0,.30);
+    --shadow:0 2px 10px rgba(0,0,0,.34);
+    --shadow-hover:0 8px 24px rgba(0,0,0,.42);
+
+    /* 圆角 */
+    --r-sm:12px; --r:16px; --r-lg:18px; --r-xl:22px; --r-pill:999px;
+
+    /* 间距（4px 基准） */
+    --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px;
+
+    /* 过渡 */
+    --t:180ms cubic-bezier(.4,0,.2,1);
+
+    --font: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{ -webkit-text-size-adjust:100%; }
+  body{
+    font-family:var(--font);
+    background:
+      radial-gradient(1200px 520px at 100% -12%, rgba(117,87,255,.10) 0%, rgba(117,87,255,0) 58%),
+      var(--bg);
+    color:var(--text);
+    line-height:1.55;
+    font-size:15px;
+    min-height:100vh;
+    padding-bottom:calc(var(--s8) + env(safe-area-inset-bottom));
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{ max-width:1180px; margin:0 auto; padding:0 var(--s5); }
+
+  /* ===== 顶部应用栏 ===== */
+  .appbar{
+    position:sticky; top:0; z-index:30;
+    background:rgba(11,11,16,.72);
+    backdrop-filter:saturate(180%) blur(18px);
+    -webkit-backdrop-filter:saturate(180%) blur(18px);
+    border-bottom:1px solid var(--border);
+  }
+  .appbar-inner{ display:flex; align-items:center; justify-content:space-between; gap:var(--s4); padding:14px var(--s5); }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand-mark{
+    width:42px; height:42px; border-radius:13px;
+    background:linear-gradient(135deg,var(--accent),#9B86FF);
+    display:grid; place-items:center; font-size:20px;
+    box-shadow:0 6px 16px rgba(117,87,255,.30);
+  }
+  .h-title{ font-size:18px; font-weight:700; letter-spacing:-.2px; line-height:1.2; }
+  .h-sub{ font-size:12.5px; color:var(--muted); margin-top:2px; }
+  .sync{ font-size:12.5px; color:var(--muted); display:flex; align-items:center; gap:7px;
+         background:var(--panel); border:1px solid var(--border); padding:7px 12px; border-radius:var(--r-pill); }
+  .dot{ width:8px; height:8px; border-radius:50%; background:var(--low); display:inline-block; box-shadow:0 0 0 4px var(--low-soft); }
+  .appbar .btn.ghost{ min-height:34px; padding:0 14px; font-size:13px; }
+
+  /* ===== 手机预览浮层（纯 DOM 克隆 + 强制手机样式） ===== */
+  .phone-overlay{ position:fixed; inset:0; background:rgba(0,0,0,.6); -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; z-index:999; padding:24px; }
+  .phone-overlay.show{ display:flex; }
+  .phone-frame{ position:relative; width:390px; max-width:100%; height:84vh; background:#0B0B10; border-radius:44px; padding:12px; box-shadow:0 30px 70px rgba(0,0,0,.5); border:1px solid var(--border-strong); }
+  .phone-frame .pf-notch{ position:absolute; top:22px; left:50%; transform:translateX(-50%); width:54px; height:7px; border-radius:999px; background:#23262d; z-index:3; }
+  .pf-screen{ position:relative; width:100%; height:100%; background:var(--bg); border-radius:34px; overflow:auto; }
+  .pf-close{ position:absolute; top:-14px; right:-14px; width:36px; height:36px; border-radius:50%; border:none; background:var(--surface-3); box-shadow:0 4px 14px rgba(0,0,0,.4); font-size:18px; line-height:1; cursor:pointer; z-index:4; display:grid; place-items:center; color:var(--text); }
+  .pf-close:hover{ background:var(--border-strong); }
+  .pf-mobile-top{ position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--border); padding:10px 14px; display:flex; align-items:center; justify-content:space-between; }
+  .pf-mobile-top .t{ font-size:13px; font-weight:700; }
+  .pf-mobile-top .s{ font-size:11px; color:var(--muted); }
+
+  /* 强制手机布局：不依赖 viewport，直接覆盖 */
+  .phone-preview-active{ max-width:100% !important; padding:0 var(--s4) !important; }
+  .phone-preview-active .grid{ grid-template-columns:1fr !important; gap:var(--s4) !important; }
+  .phone-preview-active .col{ gap:var(--s4) !important; }
+  .phone-preview-active .stats{ grid-template-columns:repeat(2,1fr) !important; gap:var(--s3) !important; margin:var(--s4) 0 !important; }
+  .phone-preview-active .stat{ padding:var(--s3) var(--s4) !important; }
+  .phone-preview-active .stat .num{ font-size:26px !important; }
+  .phone-preview-active .panel{ padding:var(--s4) !important; border-radius:var(--r-lg) !important; }
+  .phone-preview-active .panel-head h2{ font-size:15px !important; }
+  .phone-preview-active .hero-title{ font-size:16px !important; }
+  .phone-preview-active .hero-sub{ font-size:12px !important; }
+  .phone-preview-active .hero-body{ grid-template-columns:1fr !important; gap:var(--s3) !important; }
+  .phone-preview-active .hero-wx-temp{ font-size:30px !important; }
+  .phone-preview-active .hero-bus-btn{ padding:9px 14px !important; font-size:13px !important; }
+  .phone-preview-active .focus-item{ padding:11px 2px !important; gap:10px !important; }
+  .phone-preview-active .focus-item .badge{ min-width:52px !important; font-size:11px !important; }
+  .phone-preview-active #wx-card .wx-temp{ font-size:32px !important; }
+  .phone-preview-active #wx-card .wx-bars{ height:52px !important; margin-top:10px !important; }
+  .phone-preview-active .task{ flex-wrap:wrap !important; gap:10px !important; padding:12px !important; }
+  .phone-preview-active .task .meta{ width:100% !important; }
+  .phone-preview-active .quick{ gap:8px !important; }
+  .phone-preview-active .field{ flex:1 1 100% !important; }
+  .phone-preview-active .filters{ gap:6px !important; }
+  .phone-preview-active .chip{ padding:6px 11px !important; font-size:12.5px !important; min-height:32px !important; }
+  .phone-preview-active .summary-gallery{ grid-template-columns:repeat(3,1fr) !important; gap:8px !important; }
+  .phone-preview-active .summary-img-wrap{ aspect-ratio:1 !important; }
+  .phone-preview-active .brief-date input[type=date]{ min-height:38px !important; font-size:14px !important; }
+  .phone-preview-active textarea{ font-size:14px !important; }
+  .phone-preview-active .btn{ min-height:38px !important; padding:0 14px !important; font-size:13px !important; }
+  .phone-preview-active .mini-btn{ min-height:30px !important; padding:0 10px !important; font-size:12px !important; }
+  .phone-preview-active .appbar-inner{ padding:10px var(--s4) !important; gap:var(--s3) !important; flex-wrap:wrap !important; }
+  .phone-preview-active .brand-mark{ width:34px !important; height:34px !important; border-radius:10px !important; font-size:16px !important; }
+  .phone-preview-active .h-title{ font-size:15px !important; }
+  .phone-preview-active .sync{ font-size:11px !important; padding:5px 9px !important; }
+  .phone-preview-active .tabs{ gap:6px !important; }
+  .phone-preview-active .tab{ padding:5px 10px !important; font-size:12px !important; }
+
+  /* ===== KPI 统计卡 ===== */
+  .stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:var(--s4); margin:var(--s6) 0 var(--s5); }
+  .stat{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--r-lg);
+    padding:var(--s4) var(--s5); box-shadow:var(--shadow-sm);
+    position:relative; overflow:hidden; transition:transform var(--t), box-shadow var(--t), border-color var(--t);
+  }
+  .stat:hover{ transform:translateY(-2px); box-shadow:var(--shadow); border-color:var(--border-strong); }
+  .stat::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--accent); opacity:.9; }
+  .stat.s-over::before{ background:var(--high); }
+  .stat.s-done::before{ background:var(--low); }
+  .stat.s-active::before{ background:var(--info); }
+  .stat .label{ font-size:12.5px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+  .stat .num{ font-size:30px; font-weight:750; margin-top:6px; letter-spacing:-1px; line-height:1; color:var(--text); }
+  .stat .num small{ font-size:14px; font-weight:600; color:var(--faint); margin-left:4px; }
+
+  /* ===== 仪表盘网格 ===== */
+  .grid{ display:grid; grid-template-columns:1.85fr 1fr; gap:var(--s5); align-items:start; }
+  .col{ display:flex; flex-direction:column; gap:var(--s5); }
+  @media (max-width:960px){ .grid{ grid-template-columns:1fr; } .stats{ grid-template-columns:repeat(2,1fr); } }
+  @media (max-width:520px){ .stats{ grid-template-columns:repeat(2,1fr); gap:var(--s3); } .wrap{ padding:0 var(--s4); }
+    .panel{ padding:var(--s4); }
+    .hero-title{ font-size:16px; }
+    .hero-wx-temp{ font-size:30px; }
+    .panel-head h2{ font-size:16px; }
+  }
+
+  /* ===== 面板 ===== */
+  .panel{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--r-lg);
+    box-shadow:var(--shadow-sm); padding:var(--s5); transition:box-shadow var(--t), border-color var(--t);
+  }
+  .panel:hover{ border-color:var(--border-strong); }
+  .panel-head{ display:flex; align-items:center; justify-content:space-between; gap:var(--s3); margin-bottom:var(--s4); flex-wrap:wrap; }
+  .panel-head h2{ font-size:15.5px; font-weight:700; display:flex; align-items:center; gap:9px; letter-spacing:-.1px; }
+  .ph-ico{ width:30px; height:30px; border-radius:9px; background:var(--accent-soft); color:var(--accent);
+           display:grid; place-items:center; font-size:15px; flex-shrink:0; }
+
+  /* 今日焦点（强调卡 · 暗色下用细描边 + 极轻强调底色） */
+  .focus{
+    background:var(--panel-2);
+    border:1px solid var(--accent-line);
+  }
+  .focus-item{ display:flex; align-items:center; gap:12px; padding:13px 2px; border-top:1px solid var(--border); }
+  .focus-item:first-of-type{ border-top:none; }
+  .focus-item .badge{ font-size:11.5px; font-weight:700; color:var(--muted); min-width:58px;
+                      background:var(--panel); border:1px solid var(--border); padding:4px 8px; border-radius:var(--r-pill); text-align:center; }
+  .focus-item .t{ font-size:14.5px; flex:1; word-break:break-all; color:var(--text-soft); }
+  .focus-item.over{ } .focus-item.over .badge{ color:#fff; background:var(--high); border-color:var(--high); }
+  .focus-item.over .t{ color:var(--high); font-weight:600; }
+
+  /* ===== 时效性置顶区 ===== */
+  .hero{
+    background:var(--panel);
+    border:1px solid var(--border);
+    position:relative; overflow:hidden;
+  }
+  .hero::before{
+    content:""; position:absolute; right:-40px; top:-40px; width:180px; height:180px;
+    border-radius:50%; background:rgba(117,87,255,.12); pointer-events:none;
+  }
+  .hero.morning{ background:var(--panel-2); border-color:var(--accent-line); }
+  .hero.morning::after{
+    content:""; position:absolute; left:0; top:0; width:4px; height:100%; background:var(--accent);
+  }
+  .hero.day{ background:var(--panel); }
+  .hero-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:var(--s3); margin-bottom:var(--s4); flex-wrap:wrap; }
+  .hero-title{ font-size:18px; font-weight:750; letter-spacing:-.2px; display:flex; align-items:center; gap:8px; }
+  .hero-sub{ font-size:13px; color:var(--muted); margin-top:4px; }
+  .hero-body{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:var(--s4); }
+  .hero-block{ border:1px solid var(--border); border-radius:var(--r); padding:var(--s4); background:var(--panel-2); transition:opacity var(--t), border-color var(--t); }
+  .hero-block:hover{ border-color:var(--border-strong); }
+  .hero-block.dim{ opacity:.55; background:var(--panel); }
+  .hero-block h4{ font-size:13px; font-weight:700; color:var(--muted); margin-bottom:10px; display:flex; align-items:center; gap:6px; }
+  .hero-wx-row{ display:flex; align-items:center; gap:14px; }
+  .hero-wx-temp{ font-size:34px; font-weight:750; line-height:1; }
+  .hero-wx-desc{ font-size:13.5px; color:var(--text-soft); }
+  .hero-bus-btn{ display:inline-flex; align-items:center; gap:7px; padding:10px 16px; border-radius:10px; background:var(--accent); color:#fff; font-weight:650; text-decoration:none; font-size:14px; transition:filter var(--t),transform var(--t); }
+  .hero-bus-btn:hover{ filter:brightness(1.05); transform:translateY(-1px); }
+  .hero-todo-item{ display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--border); }
+  .hero-todo-item:last-child{ border-bottom:none; }
+  .hero-todo-item .badge{ font-size:11px; font-weight:700; padding:3px 8px; border-radius:var(--r-pill); background:var(--panel); border:1px solid var(--border); color:var(--muted); }
+  .hero-todo-item.over .badge{ background:var(--high); color:#fff; border-color:var(--high); }
+  .hero-todo-item .t{ flex:1; font-size:14px; color:var(--text-soft); word-break:break-all; }
+  .hero-todo-item.over .t{ color:var(--high); font-weight:600; }
+  .hero-empty{ color:var(--muted); font-size:13.5px; padding:8px 0; }
+  .hero-note{ font-size:12.5px; color:var(--muted); margin-top:10px; }
+
+  /* ===== 我的晨报 / 今日小结 ===== */
+  .brief-editor, .summary-editor{ width:100%; border:1px solid var(--border-strong); border-radius:var(--r-sm); padding:14px; font-size:15px; line-height:1.65; font-family:var(--font); resize:vertical; outline:none; transition:border-color var(--t),box-shadow var(--t); background:var(--panel-2); color:var(--text); }
+  .brief-editor{ min-height:140px; }
+  .summary-editor{ min-height:120px; }
+  .brief-editor:focus, .summary-editor:focus{ border-color:var(--accent); box-shadow:0 0 0 4px var(--accent-soft); }
+  .brief-date{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:var(--s4); }
+  .brief-date input[type=date]{ min-height:42px; padding:0 12px; border:1px solid var(--border-strong); border-radius:var(--r-sm); font-size:15px; font-family:var(--font); color:var(--text); background:var(--panel-2); outline:none; }
+  .brief-actions{ display:flex; gap:10px; justify-content:flex-end; margin-top:var(--s3); }
+  .summary-gallery{ display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:10px; margin-top:var(--s3); }
+  .summary-img-wrap{ position:relative; border-radius:10px; overflow:hidden; aspect-ratio:1; border:1px solid var(--border); background:var(--panel-2); }
+  .summary-img-wrap img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .summary-img-wrap .del{ position:absolute; top:4px; right:4px; width:24px; height:24px; border-radius:50%; border:none; background:rgba(0,0,0,.55); color:#fff; cursor:pointer; display:grid; place-items:center; font-size:14px; line-height:1; }
+  .summary-img-wrap .del:hover{ background:rgba(0,0,0,.75); }
+  .summary-history{ display:flex; gap:10px; flex-wrap:wrap; margin-top:var(--s3); }
+  .summary-pill{ padding:7px 12px; border-radius:var(--r-pill); border:1px solid var(--border-strong); background:var(--panel); cursor:pointer; font-size:13px; color:var(--muted); transition:all var(--t); }
+  .summary-pill:hover{ border-color:var(--accent); color:var(--accent); }
+  .summary-pill.active{ background:var(--accent); color:#fff; border-color:var(--accent); }
+  .upload-btn{ display:inline-flex; align-items:center; gap:6px; padding:9px 14px; border-radius:10px; border:1px dashed var(--border-strong); background:var(--panel-2); color:var(--muted); cursor:pointer; font-size:13.5px; transition:all var(--t); }
+  .upload-btn:hover{ border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
+
+  .mini-btn{ min-height:34px; padding:0 14px; border:none; border-radius:10px;
+             background:var(--accent); color:#fff; font-size:13px; font-weight:600; cursor:pointer;
+             transition:filter var(--t), transform var(--t); }
+  .mini-btn:hover{ filter:brightness(1.08); } .mini-btn:active{ transform:scale(.97); }
+
+  /* ===== 表单控件 ===== */
+  .quick{ display:flex; gap:10px; flex-wrap:wrap; }
+  .field{ position:relative; flex:1 1 200px; }
+  input[type=text], select, input[type=time]{
+    width:100%; min-height:46px; padding:0 14px;
+    border:1px solid var(--border-strong); border-radius:var(--r-sm);
+    font-size:15px; background:var(--panel-2); color:var(--text); outline:none;
+    transition:border-color var(--t), box-shadow var(--t);
+    font-family:var(--font);
+  }
+  input[type=text]::placeholder{ color:var(--faint); }
+  input[type=text]:focus, select:focus, input[type=time]:focus{
+    border-color:var(--accent); box-shadow:0 0 0 4px var(--accent-soft);
+  }
+  select{ cursor:pointer; appearance:none;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239898A6' stroke-width='3'><path d='M6 9l6 6 6-6'/></svg>");
+    background-repeat:no-repeat; background-position:right 14px center; padding-right:36px; }
+  input[type=time]{ flex:0 0 auto; }
+
+  .btn{ min-height:46px; padding:0 20px; border:none; border-radius:var(--r-sm);
+        background:var(--accent); color:#fff; font-size:15px; font-weight:650; cursor:pointer;
+        transition:filter var(--t), transform var(--t), box-shadow var(--t);
+        box-shadow:0 6px 16px rgba(117,87,255,.28); display:inline-flex; align-items:center; gap:7px; }
+  .btn:hover{ filter:brightness(1.08); transform:translateY(-1px); box-shadow:0 10px 22px rgba(117,87,255,.34); }
+  .btn:active{ transform:translateY(0) scale(.98); }
+  .btn.ghost{ background:var(--accent-soft); color:var(--accent); box-shadow:none; }
+  .btn.ghost:hover{ background:var(--accent-soft-2); }
+  .btn.warn{ background:var(--high-soft); color:var(--high); box-shadow:none; }
+  .btn.warn:hover{ background:rgba(255,92,92,.20); }
+  .btn:disabled{ opacity:.6; pointer-events:none; }
+  .icon-btn{ background:none; border:none; cursor:pointer; padding:8px; min-height:36px; color:var(--muted); border-radius:9px; transition:color var(--t), background var(--t); display:inline-grid; place-items:center; }
+  .icon-btn:hover{ color:var(--high); background:var(--high-soft); }
+
+  /* ===== 筛选 chip ===== */
+  .filters{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:var(--s4); align-items:center; }
+  .chip{ padding:7px 14px; border-radius:var(--r-pill); border:1px solid var(--border-strong);
+         background:var(--panel); cursor:pointer; font-size:13.5px; color:var(--muted); min-height:36px;
+         display:inline-flex; align-items:center; transition:all var(--t); user-select:none; }
+  .chip:hover{ border-color:var(--accent); color:var(--accent); }
+  .chip.active{ background:var(--accent); color:#fff; border-color:var(--accent); box-shadow:0 4px 10px rgba(117,87,255,.28); }
+  .divider{ width:1px; height:22px; background:var(--border-strong); margin:0 2px; }
+  .search{ margin-left:auto; position:relative; }
+  .search input{ padding-left:36px; min-width:170px; }
+  .search svg{ position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--faint); }
+
+  /* ===== 待办列表 ===== */
+  ul.list{ list-style:none; }
+  .task{ display:flex; align-items:center; gap:12px; padding:13px 14px; border:1px solid var(--border);
+         border-radius:var(--r); margin-bottom:10px; background:var(--panel);
+         transition:border-color var(--t), box-shadow var(--t), transform var(--t); }
+  .task:hover{ border-color:var(--border-strong); box-shadow:var(--shadow-sm); }
+  .task.done{ background:var(--panel-2); opacity:.65; }
+  .task.done .title{ text-decoration:line-through; color:var(--muted); }
+  .cb{ width:21px; height:21px; accent-color:var(--accent); flex-shrink:0; cursor:pointer; }
+  .task .title{ flex:1; font-size:14.5px; word-break:break-all; color:var(--text-soft); }
+  .tag{ font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:var(--r-pill); color:#fff; flex-shrink:0; }
+  .tag.high{ background:var(--high) } .tag.mid{ background:var(--mid) } .tag.low{ background:var(--low) }
+  .tag.cat{ background:var(--accent-soft); color:var(--accent) }
+  .due{ font-size:12px; color:var(--muted); flex-shrink:0; display:inline-flex; align-items:center; gap:4px; }
+  .due.over{ color:var(--high); font-weight:700; }
+  .edit-input{ flex:1; min-width:0; font-size:14.5px; padding:8px 10px; border-radius:9px; border:1px solid var(--accent); background:var(--panel-2); color:var(--text-soft); }
+  .task .actions{ display:flex; align-items:center; gap:1px; flex-shrink:0; }
+  .task .actions .icon-btn{ padding:6px; min-height:34px; }
+  .empty{ text-align:center; color:var(--muted); padding:30px 0; font-size:14px; }
+
+  /* ===== 出门助手（天气） ===== */
+  #wx-card .wx-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  #wx-card .wx-now{ display:flex; align-items:center; gap:16px; margin-top:4px; }
+  #wx-card .wx-temp{ font-size:40px; font-weight:750; line-height:1; letter-spacing:-1.5px; }
+  #wx-card .wx-desc{ font-size:14px; color:var(--muted); }
+  #wx-card .wx-prob{ font-size:13.5px; color:var(--text-soft); }
+  #wx-card .wx-prob b{ font-weight:750; }
+  #wx-card .wx-prob.hi b{ color:var(--high) } #wx-card .wx-prob.mi b{ color:var(--mid) }
+  #wx-card .wx-tools{ display:flex; gap:8px; flex-wrap:wrap; }
+  #wx-card .wx-bars{ display:flex; gap:5px; align-items:flex-end; height:62px; margin-top:14px; }
+  #wx-card .wx-bar{ flex:1; background:var(--surface-3); border-radius:5px 5px 0 0; position:relative; min-width:0; transition:opacity var(--t); }
+  #wx-card .wx-bar.mi{ background:var(--mid) } #wx-card .wx-bar.hi{ background:var(--high) }
+  #wx-card .wx-bar span{ position:absolute; bottom:-19px; left:50%; transform:translateX(-50%); font-size:10px; color:var(--faint); white-space:nowrap; }
+  #wx-card .wx-bar i{ position:absolute; top:-16px; left:50%; transform:translateX(-50%); font-size:10px; font-style:normal; color:var(--text-soft); font-weight:700; }
+  #wx-card .wx-bars-wrap{ overflow-x:auto; margin:0 -2px; padding-bottom:24px; }
+  #wx-card .out-list{ margin-top:12px; display:flex; flex-wrap:wrap; gap:8px; }
+  #wx-card .out-chip{ display:inline-flex; align-items:center; gap:6px; background:var(--accent-soft); color:var(--accent-600);
+                      border-radius:var(--r-pill); padding:7px 12px; font-size:13px; font-weight:650; }
+  #wx-card .wx-loc{ font-size:12px; color:var(--muted); margin-top:10px; display:flex; align-items:center; gap:5px; }
+
+  /* ===== 巴士 iframe 槽位 ===== */
+  #bus-card .bus-frame-wrap{ position:relative; width:100%; height:clamp(420px,70vh,660px); border:1px solid var(--border);
+    border-radius:10px; overflow:hidden; background:#fff; }
+  #bus-card .bus-frame-wrap iframe{ width:100%; height:100%; border:0; display:block; background:#fff; }
+  #bus-card .bus-placeholder{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:var(--muted); text-align:center; padding:18px; }
+  #bus-card .bus-placeholder code{ background:var(--panel); border:1px solid var(--border); padding:4px 9px; border-radius:8px; font-size:12.5px; color:var(--text-soft); word-break:break-all; }
+  #bus-card .bus-meta{ display:flex; justify-content:space-between; align-items:center; font-size:12.5px; color:var(--muted); margin-bottom:10px; flex-wrap:wrap; gap:8px; }
+
+  /* ===== AI 晨报 ===== */
+  .brief-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .brief-meta{ font-size:12.5px; color:var(--muted); margin-bottom:var(--s4); }
+  .follow-bar{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .interest{ display:inline-flex; align-items:center; gap:6px; background:var(--accent-soft); color:var(--accent-600);
+             border-radius:var(--r-pill); padding:6px 10px; font-size:13px; font-weight:600; }
+  .interest b{ font-weight:700; } .interest .x{ cursor:pointer; font-weight:700; opacity:.6; }
+  .interest .x:hover{ opacity:1; }
+  .tabs{ display:flex; gap:8px; margin-bottom:var(--s4); }
+  .tab{ padding:8px 16px; border-radius:10px; border:1px solid var(--border-strong); background:var(--panel); cursor:pointer; font-size:13.5px; color:var(--muted); transition:all var(--t); }
+  .tab:hover{ border-color:var(--accent); color:var(--accent); }
+  .tab.active{ background:var(--accent); color:#fff; border-color:var(--accent); box-shadow:0 4px 10px rgba(79,70,229,.2); }
+  .section{ margin-bottom:18px; }
+  .section h3{ font-size:14px; margin-bottom:10px; display:flex; align-items:center; gap:9px; font-weight:700; }
+  .sec-dot{ width:10px; height:10px; border-radius:3px; display:inline-block; }
+  .news{ border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:var(--r-sm); padding:13px 14px;
+         background:var(--panel); margin-bottom:10px; transition:border-color var(--t), box-shadow var(--t), transform var(--t); }
+  .news:hover{ box-shadow:var(--shadow-sm); transform:translateX(2px); }
+  .news a{ color:var(--text); font-size:14px; font-weight:650; text-decoration:none; word-break:break-all; }
+  .news a:hover{ color:var(--accent); }
+  .news .meta{ font-size:12px; color:var(--muted); margin-top:7px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  .news .sum{ font-size:13px; color:var(--text-soft); margin-top:7px; line-height:1.65; }
+  .news.hot{ border-left-color:var(--high); background:linear-gradient(90deg, var(--high-soft), var(--panel) 40%); }
+  .banner{ background:var(--mid-soft); border:1px solid rgba(232,178,58,.30); color:var(--mid); border-radius:var(--r-sm); padding:12px 14px; margin-bottom:12px; font-size:13.5px; }
+
+  .settings{ display:flex; gap:10px; flex-wrap:wrap; }
+
+  .footer{ text-align:center; color:var(--muted); font-size:12.5px; margin-top:var(--s8); }
+  .footer a{ color:var(--accent); text-decoration:none; }
+
+  /* 回到顶部/滚动条美化（webkit） */
+  ::-webkit-scrollbar{ width:10px; height:10px; }
+  ::-webkit-scrollbar-thumb{ background:var(--surface-3); border-radius:999px; border:2px solid transparent; background-clip:content-box; }
+  ::-webkit-scrollbar-thumb:hover{ background:var(--border-strong); background-clip:content-box; }
+
+  @media (max-width:640px){
+    .field, .btn, input[type=time]{ flex:1 1 100%; }
+    .search{ margin-left:0; width:100%; } .search input{ width:100%; }
+    #wx-card .wx-row{ flex-direction:column; align-items:flex-start; }
+  }
+  @media (prefers-reduced-motion:reduce){ *{ transition:none !important; } }
+  /* ===== 时代少年团 · 动态 面板 ===== */
+  .tnt-grid{ display:grid; grid-template-columns:1fr 1fr; gap:var(--s5); }
+  @media (max-width:760px){ .tnt-grid{ grid-template-columns:1fr; } }
+  .tnt-col-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:var(--s3); }
+  .tnt-badge{ font-size:12.5px; font-weight:700; padding:5px 11px; border-radius:var(--r-pill); display:inline-flex; align-items:center; gap:6px; }
+  .tnt-badge.bili{ background:rgba(251,114,153,.16); color:#ff8fb3; border:1px solid rgba(251,114,153,.30); }
+  .tnt-badge.wb{ background:rgba(255,130,0,.16); color:#ffa64d; border:1px solid rgba(255,130,0,.30); }
+  .tnt-link{ font-size:13px; color:var(--accent); text-decoration:none; font-weight:600; }
+  .tnt-link:hover{ text-decoration:underline; }
+  .tnt-cards{ display:flex; flex-direction:column; gap:var(--s3); max-height:540px; overflow:auto; padding-right:4px; }
+  .tnt-item{ display:flex; gap:12px; padding:10px; border:1px solid var(--border); border-radius:var(--r); background:var(--panel-2); transition:box-shadow var(--t), transform var(--t); text-decoration:none; color:inherit; }
+  .tnt-item:hover{ box-shadow:var(--shadow); transform:translateY(-1px); }
+  .tnt-thumb{ width:104px; height:62px; object-fit:cover; border-radius:9px; flex-shrink:0; background:var(--surface-3); }
+  .tnt-thumb-ph{ width:104px; height:62px; border-radius:9px; flex-shrink:0; display:grid; place-items:center; background:linear-gradient(135deg,rgba(251,114,153,.18),rgba(255,130,0,.14)); color:#ff8fb3; font-size:20px; }
+  .tnt-body{ flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+  .tnt-title{ font-size:13.5px; line-height:1.4; color:var(--text-soft); font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .tnt-tag{ font-size:10.5px; font-weight:700; color:#fff; background:var(--high); padding:1px 6px; border-radius:var(--r-pill); margin-right:6px; vertical-align:middle; white-space:nowrap; }
+  .tnt-meta{ font-size:12px; color:var(--muted); display:flex; gap:10px; flex-wrap:wrap; }
+  .tnt-meta b{ color:var(--text-soft); font-weight:600; }
+  .tnt-note{ font-size:13px; color:var(--muted); background:var(--panel-2); border:1px dashed var(--border-strong); border-radius:var(--r); padding:14px; line-height:1.6; }
+  .tnt-note a{ color:var(--accent); font-weight:600; }
+
+  /* ===== 窄屏适配（手机上打开桌面版时，避免 header 溢出） ===== */
+  @media (max-width:640px){
+    .appbar-inner{ flex-wrap:wrap; gap:8px 10px; padding:12px 16px; }
+    .h-sub{ display:none; }
+    .brand{ flex:1 1 auto; min-width:0; }
+    .brand .h-title{ font-size:16px; }
+    .brand-mark{ width:36px; height:36px; border-radius:11px; font-size:17px; }
+    .sync{ order:3; margin-left:auto; font-size:12px; padding:6px 10px; }
+    .appbar .btn.ghost{ order:2; min-height:32px; padding:0 12px; font-size:12.5px; }
+    .stats{ grid-template-columns:1fr; gap:12px; }
+    .stat{ padding:var(--s3) var(--s4); }
+    .stat .num{ font-size:26px; }
+    .main{ grid-template-columns:1fr; gap:var(--s5); }
+    .panel{ padding:var(--s4); }
+    .hero-body{ grid-template-columns:1fr; }
+    .hero{ overflow:hidden; }
+    .hero::before{ width:110px; height:110px; right:-24px; top:-24px; opacity:.5; }
+    .tnt-grid{ grid-template-columns:1fr; }
+    .tnt-col{ min-width:0; }
+    .tnt-note, .tnt-link{ word-break:break-all; }
+  }
+  @media (max-width:380px){
+    .appbar .btn.ghost{ order:3; width:100%; justify-content:center; margin-top:2px; }
+    .sync{ order:2; margin-left:0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 顶部应用栏 -->
+<header class="appbar">
+  <div class="appbar-inner wrap">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+      </div>
+      <div>
+        <div class="h-title">我的工作台</div>
+        <div class="h-sub" id="greet">正在加载…</div>
+      </div>
+    </div>
+    <div class="sync"><span class="dot"></span><span id="sync-text">本地存储 · 已就绪</span></div>
+    <button class="btn ghost" id="btn-phone">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>
+      打开手机版
+    </button>
+  </div>
+</header>
+
+<!-- 手机预览浮层（回退用，优先跳转 mobile.html） -->
+<div class="phone-overlay" id="phone-overlay">
+  <div class="phone-frame">
+    <button class="pf-close" id="pf-close" aria-label="关闭">×</button>
+    <span class="pf-notch"></span>
+    <div class="pf-screen" id="pf-screen"></div>
+  </div>
+</div>
+
+<main class="wrap">
+
+  <!-- 时效性置顶区 -->
+  <section class="panel hero morning" id="hero-card" style="margin-top:var(--s5)">
+    <div class="hero-head">
+      <div>
+        <div class="hero-title" id="hero-title">晨间提醒</div>
+        <div class="hero-sub" id="hero-sub">周一 ~ 周五 8:45 前显示天气与 232 路状态</div>
+      </div>
+      <button class="btn ghost" id="hero-preview" style="min-height:36px;padding:0 14px;font-size:13px">查看另一种状态</button>
+    </div>
+    <div class="hero-body" id="hero-body"></div>
+  </section>
+
+  <!-- KPI -->
+  <section class="stats">
+    <div class="stat"><div class="label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> 总待办</div><div class="num" id="stat-total">0</div></div>
+    <div class="stat s-active"><div class="label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> 进行中</div><div class="num" id="stat-active">0</div></div>
+    <div class="stat s-done"><div class="label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg> 已完成</div><div class="num" id="stat-done">0</div></div>
+    <div class="stat s-over"><div class="label"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg> 已逾期</div><div class="num" id="stat-overdue">0</div></div>
+  </section>
+
+  <div class="grid">
+
+    <!-- 主栏 -->
+    <div class="col">
+
+      <!-- 今天要处理 -->
+      <section class="panel focus">
+        <div class="panel-head">
+          <h2><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></span> 今天要处理</h2>
+        </div>
+        <div id="focus-list"></div>
+      </section>
+
+      <!-- 快速记待办 -->
+      <section class="panel">
+        <div class="panel-head"><h2><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span> 快速记待办</h2></div>
+        <div class="quick">
+          <div class="field">
+            <input type="text" id="title" placeholder="想到什么直接打字，回车就记下来…" />
+          </div>
+          <select id="cat" title="分类">
+            <option value="工作">工作</option><option value="学习">学习</option>
+            <option value="生活">生活</option><option value="其他">其他</option>
+          </select>
+          <select id="prio" title="优先级"><option value="high">高</option><option value="mid" selected>中</option><option value="low">低</option></select>
+          <input type="time" id="remind" title="提醒时间（打开页面时到点会提醒）" />
+          <button class="btn" id="add">添加</button>
+        </div>
+      </section>
+
+      <!-- 我的待办 -->
+      <section class="panel">
+        <div class="panel-head"><h2><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></span> 我的待办</h2></div>
+        <div class="filters">
+          <span class="chip active" data-f="all">全部</span>
+          <span class="chip" data-f="active">进行中</span>
+          <span class="chip" data-f="done">已完成</span>
+          <span class="chip" data-f="overdue">已逾期</span>
+          <span class="divider"></span>
+          <span class="chip" data-c="工作">工作</span><span class="chip" data-c="学习">学习</span>
+          <span class="chip" data-c="生活">生活</span><span class="chip" data-c="其他">其他</span>
+          <div class="search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+            <input type="text" id="search" placeholder="搜索…" />
+          </div>
+        </div>
+        <ul class="list" id="list"></ul>
+        <div class="empty" id="empty" style="display:none">还没有任务，上面加一条吧 ✦</div>
+      </section>
+
+    </div>
+
+    <!-- 侧栏 -->
+    <div class="col">
+
+      <!-- 出门助手 -->
+      <section class="panel" id="wx-card">
+        <div class="panel-head">
+          <h2><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M3 6h18M3 18h18"/></svg></span> 出门助手</h2>
+          <div class="wx-tools">
+            <button class="btn ghost" id="wx-locate" style="min-height:34px;padding:0 12px;font-size:13px">我的位置</button>
+            <button class="btn ghost" id="wx-refresh" style="min-height:34px;padding:0 12px;font-size:13px">刷新</button>
+          </div>
+        </div>
+        <div class="wx-now">
+          <div>
+            <div class="wx-temp" id="wx-temp">--</div>
+            <div class="wx-desc" id="wx-desc">正在加载…</div>
+          </div>
+          <div style="flex:1"></div>
+          <div class="wx-prob" id="wx-prob">当前降水 <b id="wx-prob-now">--</b></div>
+        </div>
+        <div class="wx-prob" id="wx-today" style="margin-top:8px">今天最高降水概率 <b id="wx-prob-max">--</b></div>
+        <div class="wx-bars-wrap"><div class="wx-bars" id="wx-bars"></div></div>
+        <div class="out-list" id="out-list"></div>
+        <div class="wx-loc" id="wx-loc">默认 Singapore · 1.3521,103.8198</div>
+      </section>
+
+      <!-- 巴士 232 · Blk 52 -->
+      <section class="panel" id="bus-card">
+        <div class="bus-meta">
+          <h2 style="margin:0;font-size:15.5px;font-weight:700;display:flex;align-items:center;gap:9px"><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="14" rx="2"/><path d="M4 11h16M8 4v7M16 4v7M7 18v2M17 18v2"/></svg></span> 巴士 232 · Blk 52</h2>
+          <span id="bus-status">bus.gov.sg 实时</span>
+        </div>
+        <a id="bus-open" href="https://www.bus.gov.sg/stops/52359" target="_blank" rel="noopener" class="hero-bus-btn" style="width:100%;justify-content:center;margin-bottom:12px">打开 bus.gov.sg 实时到站 ↗</a>
+        <div class="bus-frame-wrap" id="bus-frame-wrap" style="height:clamp(260px,45vh,420px)">
+          <div class="bus-placeholder" id="bus-placeholder">
+            <div style="opacity:.5"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="14" rx="2"/><path d="M4 11h16M8 4v7M16 4v7M7 18v2M17 18v2"/></svg></div>
+            <div style="font-size:13px;color:var(--muted);line-height:1.7">iframe 内嵌通常会被 bus.gov.sg 拒绝。<br>如果上方按钮能打开、这里空白，属于正常。</div>
+          </div>
+        </div>
+        <div style="margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.6">
+          政府站点限制了 iframe 嵌入，所以主入口是新标签打开。若想以后换成更紧凑的「未来三班到站」小组件，部署好 Worker 后在控制台运行 <code>setBusUrl('完整URL')</code>。
+        </div>
+      </section>
+
+      <!-- 数据备份 -->
+      <section class="panel">
+        <div class="panel-head"><h2><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg></span> 数据备份</h2></div>
+        <div class="settings">
+          <button class="btn ghost" id="export">导出 JSON</button>
+          <button class="btn ghost" id="import">导入恢复</button>
+          <button class="btn warn" id="clear-sample">清空示例</button>
+          <button class="btn warn" id="clear-all">清空全部</button>
+          <input type="file" id="file" accept="application/json" style="display:none" />
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- 我的晨报 -->
+  <section class="panel" id="my-brief" style="margin-top:var(--s5)">
+    <div class="panel-head">
+      <h2><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z" opacity="0"/><path d="M3 5h18M3 10h18M3 15h18M8 3v18"/></svg></span> 我的晨报</h2>
+      <span style="font-size:12.5px;color:var(--muted)">按日期保存，随时回看</span>
+    </div>
+    <div class="brief-date">
+      <input type="date" id="brief-date" />
+      <span style="font-size:13px;color:var(--muted)" id="brief-date-label">今天</span>
+    </div>
+    <textarea class="brief-editor" id="brief-text" placeholder="今天值得关注的事、日程、灵感…"></textarea>
+    <div class="brief-actions">
+      <button class="btn ghost" id="brief-load-yesterday">载入昨日</button>
+      <button class="btn" id="brief-save">保存晨报</button>
+    </div>
+  </section>
+
+  <!-- 今日小结 -->
+  <section class="panel" id="daily-summary" style="margin-top:var(--s5)">
+    <div class="panel-head">
+      <h2><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg></span> 今日小结</h2>
+      <span style="font-size:12.5px;color:var(--muted)">图文日志，每天一张生活切片</span>
+    </div>
+    <div class="brief-date">
+      <input type="date" id="summary-date" />
+      <span style="font-size:13px;color:var(--muted)" id="summary-date-label">今天</span>
+    </div>
+    <textarea class="summary-editor" id="summary-text" placeholder="今天做了什么、心情如何、拍到什么…"></textarea>
+    <div style="margin-top:var(--s3); display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+      <label class="upload-btn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>
+        添加图片
+        <input type="file" id="summary-files" accept="image/*" multiple style="display:none" />
+      </label>
+      <span style="font-size:12.5px;color:var(--muted)">最多 9 张，自动压缩到 800px</span>
+    </div>
+    <div class="summary-gallery" id="summary-gallery"></div>
+    <div class="brief-actions">
+      <button class="btn ghost" id="summary-new-today">新建今天</button>
+      <button class="btn" id="summary-save">保存小结</button>
+    </div>
+    <div style="margin-top:var(--s4)">
+      <div style="font-size:13px;color:var(--muted);margin-bottom:8px">历史记录</div>
+      <div class="summary-history" id="summary-history"></div>
+    </div>
+  </section>
+
+  <!-- 今日 AI 晨报（通栏） -->
+  <section class="panel" style="margin-top:var(--s5)">
+    <div class="brief-head">
+      <h2 style="font-size:15.5px;font-weight:700;display:flex;align-items:center;gap:9px"><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z" opacity="0"/><path d="M4 5h16v3H4zM4 11h10M4 15h10M4 19h16"/></svg></span> 今日 AI 晨报</h2>
+      <button class="btn ghost" id="refresh-news" style="min-height:36px;padding:0 14px;font-size:13.5px">刷新</button>
+    </div>
+    <div class="brief-meta" id="brief-meta">数据来自 aihot.virxact.com · 正在加载…</div>
+
+    <div style="font-size:13px;color:var(--muted);margin-bottom:9px">我的关注词（命中会高亮；用来顺着兴趣往下看）</div>
+    <div class="follow-bar" id="interests"></div>
+    <div style="display:flex;gap:8px;margin-bottom:var(--s4)">
+      <input type="text" id="newinterest" placeholder="添加关注词，如：机器人 / 医疗AI / Claude" style="flex:1;min-height:42px;border:1px solid var(--border-strong);border-radius:var(--r-sm);font-size:14.5px;padding:0 14px" />
+      <button class="btn ghost" id="add-interest" style="min-height:42px">加关注</button>
+    </div>
+
+    <div class="tabs">
+      <span class="tab active" data-tab="rec">关注优先</span>
+      <span class="tab" data-tab="all">全部</span>
+    </div>
+    <div class="banner" id="news-banner" style="display:none"></div>
+    <div id="brief"></div>
+  </section>
+
+  <!-- 时代少年团 · 动态 -->
+  <section class="panel" id="tnt-card" style="margin-top:var(--s5)">
+    <div class="panel-head">
+      <h2><span class="ph-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span> 时代少年团 · 动态</h2>
+      <div style="display:flex;align-items:center;gap:10px">
+        <span id="tnt-updated" style="font-size:12.5px;color:var(--muted)"></span>
+        <button class="btn ghost" id="tnt-refresh" style="min-height:34px;padding:0 12px;font-size:13px" title="数据由 tnt_fetch.py 生成">刷新</button>
+      </div>
+    </div>
+    <div class="tnt-grid">
+      <div class="tnt-col">
+        <div class="tnt-col-head">
+          <span class="tnt-badge bili">B站投稿</span>
+          <a id="tnt-bili-link" class="tnt-link" target="_blank" rel="noopener">官方空间 ↗</a>
+        </div>
+        <div id="tnt-bili-list" class="tnt-cards"></div>
+      </div>
+      <div class="tnt-col">
+        <div class="tnt-col-head">
+          <span class="tnt-badge wb">微博</span>
+          <a id="tnt-wb-link" class="tnt-link" target="_blank" rel="noopener">去微博看 ↗</a>
+        </div>
+        <div id="tnt-wb-list" class="tnt-cards"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="footer">数据保存在本机浏览器，不上传服务器。多设备同步可一键部署到线上。</div>
+</main>
+
+<script>
+  // 在 iframe / 隐私模式 / 某些内置预览里，localStorage 可能拒绝访问；用内存对象兜底
+  let localStorage;
+  try{
+    window.localStorage.getItem("x");
+    localStorage=window.localStorage;
+  }catch(e){
+    const __mem={};
+    localStorage={
+      getItem:k=>__mem[k]??null,
+      setItem:(k,v)=>__mem[k]=String(v),
+      removeItem:k=>delete __mem[k],
+      key:i=>Object.keys(__mem)[i]??null,
+      get length(){return Object.keys(__mem).length;}
+    };
+    try{ window.localStorage=localStorage; }catch(err){}
+  }
+
+  const KEY="wb_workbench_tasks", SEED="wb_workbench_seeded";
+  const IKEY="wb_follow", NEWSKEY="wb_news_cache";
+  let tasks=JSON.parse(localStorage.getItem(KEY)||"[]");
+  let follow=JSON.parse(localStorage.getItem(IKEY)||"[]");
+  let filter="all", catFilter=null, searchText="", newsTab="rec";
+  let editingId=null, currentShown=[];
+  const $=id=>document.getElementById(id);
+  const prioLabel={high:"高",mid:"中",low:"低","重点":"重点","普通":"普通"};
+  const CAT={ "ai-models":"模型发布/更新", "ai-products":"产品发布/更新", "industry":"行业动态", "paper":"论文研究", "tip":"技巧与观点" };
+  const CATCOLOR={ "ai-models":"#6366f1", "ai-products":"#0ea5e9", "industry":"#f59e0b", "paper":"#8b5cf6", "tip":"#10b981" };
+  const todayStr=()=>new Date().toISOString().slice(0,10);
+  const addDays=(s,n)=>{const d=new Date(s);d.setDate(d.getDate()+n);return d.toISOString().slice(0,10);};
+  function save(){localStorage.setItem(KEY,JSON.stringify(tasks));}
+  function escapeHtml(s){return (s==null?'':(''+s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+
+  /* ---------- 问候语 + 日期 ---------- */
+  function setGreet(){
+    const h=new Date().getHours();
+    const g=h<6?"凌晨好":h<12?"早上好":h<14?"中午好":h<18?"下午好":"晚上好";
+    const d=new Date();
+    const wk=["日","一","二","三","四","五","六"][d.getDay()];
+    $("greet").textContent=`${g}，今天是 ${d.getMonth()+1}月${d.getDate()}日 · 周${wk}`;
+  }
+
+  /* ---------- 时效性置顶区 ---------- */
+  let heroAlt=false, heroInterval=null, weatherCache=null;
+  function isMorningWindow(){
+    const d=new Date();
+    const day=d.getDay();
+    const min=d.getHours()*60+d.getMinutes();
+    return day>=1&&day<=5 && min<8*60+45;
+  }
+  function heroState(){ return heroAlt ? !isMorningWindow() : isMorningWindow(); }
+  function getFocusTasks(){
+    const overdue=tasks.filter(t=>!t.done&&t.due&&t.due<todayStr());
+    const dueToday=tasks.filter(t=>!t.done&&t.due===todayStr());
+    const soon=tasks.filter(t=>!t.done&&t.due&&t.due>todayStr()&&t.due<=addDays(todayStr(),2));
+    return [...overdue,...dueToday,...soon];
+  }
+  function renderHero(){
+    const card=$("hero-card");
+    const body=$("hero-body");
+    const title=$("hero-title");
+    const sub=$("hero-sub");
+    const morning=heroState();
+    card.classList.toggle("morning",morning);
+    card.classList.toggle("day",!morning);
+    title.textContent=morning?"晨间提醒":"今日待办";
+    sub.textContent=morning?"周一 ~ 周五 8:45 前显示天气与 232 路状态":(heroAlt?"预览模式 · 平时此时会显示待办":"8:45 后 / 周末自动切换为待办提醒，天气与 232 已失效置灰");
+    body.innerHTML="";
+    if(morning){
+      const wxBlock=document.createElement("div");wxBlock.className="hero-block";
+      const w=weatherCache;
+      wxBlock.innerHTML=`<h4>天气 · ${WX.name}</h4>
+        <div class="hero-wx-row">
+          <div class="hero-wx-temp">${w?w.temp+'°':'--'}</div>
+          <div>
+            <div class="hero-wx-desc">${w?w.desc:'加载中…'}</div>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:3px">当前降水 <b>${w?w.prob+'%':'--'}</b></div>
+          </div>
+        </div>`;
+      body.appendChild(wxBlock);
+      const busBlock=document.createElement("div");busBlock.className="hero-block";
+      busBlock.innerHTML=`<h4>巴士 232 · Blk 52</h4>
+        <a href="https://www.bus.gov.sg/stops/52359" target="_blank" rel="noopener" class="hero-bus-btn">打开实时到站页 ↗</a>
+        <div class="hero-note">站点 52359 · 新标签打开</div>`;
+      body.appendChild(busBlock);
+      const todoBlock=document.createElement("div");todoBlock.className="hero-block dim";todoBlock.style.gridColumn="1 / -1";
+      const items=getFocusTasks().slice(0,3);
+      todoBlock.innerHTML=`<h4>今日待办（稍后处理）</h4>`+(items.length?items.map(t=>`<div class="hero-todo-item"><span class="badge ${t.due<todayStr()?'over':''}">${t.due<todayStr()?'逾期':(t.due===todayStr()?'今天':'即将')}</span><span class="t">${escapeHtml(t.title)}</span></div>`).join(''):'<div class="hero-empty">暂无待办</div>');
+      body.appendChild(todoBlock);
+    }else{
+      const wxBlock=document.createElement("div");wxBlock.className="hero-block dim";
+      const w=weatherCache;
+      wxBlock.innerHTML=`<h4>天气（晨间时效已过）</h4>
+        <div class="hero-wx-row">
+          <div class="hero-wx-temp" style="font-size:28px">${w?w.temp+'°':'--'}</div>
+          <div>
+            <div class="hero-wx-desc">${w?w.desc:'--'}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:3px">降水 ${w?w.prob+'%':'--'}</div>
+          </div>
+        </div>`;
+      body.appendChild(wxBlock);
+      const busBlock=document.createElement("div");busBlock.className="hero-block dim";
+      busBlock.innerHTML=`<h4>232 路（晨间时效已过）</h4>
+        <a href="https://www.bus.gov.sg/stops/52359" target="_blank" rel="noopener" class="hero-bus-btn" style="background:var(--faint)">打开实时到站页 ↗</a>`;
+      body.appendChild(busBlock);
+      const todoBlock=document.createElement("div");todoBlock.className="hero-block";
+      const items=getFocusTasks().slice(0,5);
+      todoBlock.innerHTML=`<h4>今天要处理</h4>`+(items.length?items.map(t=>`<div class="hero-todo-item ${t.due<todayStr()?'over':''}"><span class="badge ${t.due<todayStr()?'over':''}">${t.due<todayStr()?'逾期':(t.due===todayStr()?'今天':'即将')}</span><span class="t">${escapeHtml(t.title)}</span></div>`).join(''):'<div class="hero-empty">今天没有要处理的，享受一下</div>');
+      body.appendChild(todoBlock);
+    }
+  }
+  function scheduleHeroRefresh(){
+    if(heroInterval)clearInterval(heroInterval);
+    heroInterval=setInterval(()=>renderHero(),60000);
+  }
+  $("hero-preview").onclick=()=>{heroAlt=!heroAlt;renderHero();};
+
+  /* ---------- 我的晨报 ---------- */
+  function initBrief(){
+    const dateIn=$("brief-date");
+    const label=$("brief-date-label");
+    const text=$("brief-text");
+    const loadDay=(d)=>{
+      dateIn.value=d;
+      label.textContent=d===todayStr()?"今天":d;
+      text.value=localStorage.getItem("wb_brief_"+d)||"";
+    };
+    loadDay(todayStr());
+    dateIn.onchange=()=>loadDay(dateIn.value||todayStr());
+    $("brief-save").onclick=()=>{localStorage.setItem("wb_brief_"+dateIn.value,text.value);alert("晨报已保存");};
+    $("brief-load-yesterday").onclick=()=>{loadDay(addDays(todayStr(),-1));};
+  }
+
+  /* ---------- 今日小结 ---------- */
+  const SUMMARY_KEY_PREFIX="wb_summary_";
+  function getSummary(d){try{return JSON.parse(localStorage.getItem(SUMMARY_KEY_PREFIX+d)||"null")||{text:"",images:[]};}catch(e){return {text:"",images:[]};}}
+  function saveSummary(d,obj){localStorage.setItem(SUMMARY_KEY_PREFIX+d,JSON.stringify(obj));}
+  function compressImage(file,max=800,quality=0.82){
+    return new Promise((resolve,reject)=>{
+      const img=new Image();
+      const url=URL.createObjectURL(file);
+      img.onload=()=>{
+        URL.revokeObjectURL(url);
+        let {width,height}=img;
+        if(width>height&&width>max){height=Math.round(height*max/width);width=max;}
+        else if(height>max){width=Math.round(width*max/height);height=max;}
+        const canvas=document.createElement("canvas");
+        canvas.width=width;canvas.height=height;
+        const ctx=canvas.getContext("2d");
+        ctx.drawImage(img,0,0,width,height);
+        resolve(canvas.toDataURL("image/jpeg",quality));
+      };
+      img.onerror=(e)=>{URL.revokeObjectURL(url);reject(e);};
+      img.src=url;
+    });
+  }
+  function initSummary(){
+    const dateIn=$("summary-date");
+    const label=$("summary-date-label");
+    const text=$("summary-text");
+    const gallery=$("summary-gallery");
+    const history=$("summary-history");
+    let current={text:"",images:[]};
+    const loadDay=(d,pushHistory=true)=>{
+      dateIn.value=d;
+      label.textContent=d===todayStr()?"今天":d;
+      current=getSummary(d);
+      text.value=current.text;
+      renderGallery();
+      if(pushHistory)renderHistory();
+    };
+    const renderGallery=()=>{
+      gallery.innerHTML="";
+      current.images.forEach((src,i)=>{
+        const wrap=document.createElement("div");wrap.className="summary-img-wrap";
+        wrap.innerHTML=`<img src="${src}" alt=""><button class="del" data-idx="${i}">×</button>`;
+        wrap.querySelector(".del").onclick=()=>{current.images.splice(i,1);renderGallery();};
+        gallery.appendChild(wrap);
+      });
+    };
+    const renderHistory=()=>{
+      history.innerHTML="";
+      const days=[];
+      for(let i=0;i<localStorage.length;i++){
+        const k=localStorage.key(i);
+        if(k&&k.startsWith(SUMMARY_KEY_PREFIX)){
+          const d=k.slice(SUMMARY_KEY_PREFIX.length);
+          if(/^\d{4}-\d{2}-\d{2}$/.test(d))days.push(d);
+        }
+      }
+      days.sort().reverse();
+      if(!days.length){history.innerHTML='<span style="font-size:13px;color:var(--muted)">还没有小结</span>';return;}
+      days.forEach(d=>{
+        const pill=document.createElement("span");pill.className="summary-pill"+(d===dateIn.value?" active":"");
+        pill.textContent=d;
+        pill.onclick=()=>loadDay(d,false);
+        history.appendChild(pill);
+      });
+    };
+    dateIn.onchange=()=>loadDay(dateIn.value||todayStr());
+    text.oninput=()=>current.text=text.value;
+    $("summary-files").onchange=async(e)=>{
+      const files=Array.from(e.target.files||[]);
+      const remaining=9-current.images.length;
+      if(remaining<=0){alert("最多 9 张图片");e.target.value="";return;}
+      const toAdd=files.slice(0,remaining);
+      for(const f of toAdd){
+        try{current.images.push(await compressImage(f));}catch(err){console.error(err);}
+      }
+      e.target.value="";
+      renderGallery();
+    };
+    $("summary-save").onclick=()=>{
+      current.text=text.value;
+      saveSummary(dateIn.value,{text:current.text,images:current.images,updated:Date.now()});
+      renderHistory();
+      alert("小结已保存");
+    };
+    $("summary-new-today").onclick=()=>loadDay(todayStr());
+    loadDay(todayStr());
+  }
+
+  /* ---------- 任务 ---------- */
+  function seed(){
+    if(localStorage.getItem(SEED))return;
+    const d=new Date();d.setDate(d.getDate()-1);
+    tasks=[
+      {id:"1",title:"示例：回复客户邮件（逾期啦，先处理）",cat:"工作",prio:"high",remind:"",due:d.toISOString().slice(0,10),done:false,created:Date.now()-86400000},
+      {id:"2",title:"示例：读 30 页书",cat:"学习",prio:"mid",remind:"",due:"",done:false,created:Date.now()},
+      {id:"3",title:"示例：买菜",cat:"生活",prio:"low",remind:"",due:"",done:false,created:Date.now()},
+      {id:"4",title:"示例：完成周报",cat:"工作",prio:"mid",remind:"",due:"",done:true,created:Date.now()-172800000}
+    ];
+    localStorage.setItem(SEED,"1");save();
+  }
+  function addTask(){
+    const t=$("title").value.trim(); if(!t)return;
+    tasks.unshift({id:Date.now().toString(),title:t,cat:$("cat").value,prio:$("prio").value,remind:$("remind").value||"",due:"",done:false,created:Date.now()});
+    $("title").value="";$("remind").value="";save();render();
+  }
+  function toggle(id){const t=tasks.find(x=>x.id===id);if(t){t.done=!t.done;save();render();}}
+  function remove(id){tasks=tasks.filter(x=>x.id!==id);save();render();}
+  function editTask(id){editingId=id;render();}
+  function commitEdit(id){const inp=$("edit-"+id);const t=tasks.find(x=>x.id===id);if(t&&inp){const v=inp.value.trim();if(v)t.title=v;}editingId=null;save();render();}
+  function cancelEdit(){editingId=null;render();}
+  function move(id,dir){
+    const i=currentShown.findIndex(t=>t.id===id);if(i<0)return;
+    const j=i+dir;if(j<0||j>=currentShown.length)return;
+    const a=currentShown[i],b=currentShown[j];
+    const ia=tasks.findIndex(t=>t.id===a.id),ib=tasks.findIndex(t=>t.id===b.id);
+    if(ia<0||ib<0)return;
+    const tmp=tasks[ia];tasks[ia]=tasks[ib];tasks[ib]=tmp;
+    save();render();
+  }
+
+  function render(){
+    const focus=$("focus-list");focus.innerHTML="";
+    const overdue=tasks.filter(t=>!t.done&&t.due&&t.due<todayStr());
+    const dueToday=tasks.filter(t=>!t.done&&t.due===todayStr());
+    const soon=tasks.filter(t=>!t.done&&t.due&&t.due>todayStr()&&t.due<=addDays(todayStr(),2));
+    const items=[...overdue,...dueToday,...soon];
+    if(!items.length)focus.innerHTML='<div class="empty" style="padding:14px 0">今天没有要处理的，享受一下</div>';
+    for(const t of items){
+      const div=document.createElement("div");
+      div.className="focus-item"+(t.due<todayStr()?" over":"");
+      const label=t.due<todayStr()?"逾期":(t.due===todayStr()?"今天":"即将");
+      div.innerHTML=`<span class="badge">${label}</span><span class="t">${escapeHtml(t.title)}</span><button class="mini-btn" onclick="toggle('${t.id}')">完成</button>`;
+      focus.appendChild(div);
+    }
+    let shown=tasks.filter(t=>{
+      if(filter==="active"&&t.done)return false;
+      if(filter==="done"&&!t.done)return false;
+      if(filter==="overdue"&&(t.done||!t.due||t.due>=todayStr()))return false;
+      if(catFilter&&t.cat!==catFilter)return false;
+      if(searchText&&!t.title.toLowerCase().includes(searchText.toLowerCase()))return false;
+      return true;
+    });
+    currentShown=shown;
+    const list=$("list");list.innerHTML="";
+    $("empty").style.display=shown.length?"none":"block";
+    for(const t of shown){
+      const li=document.createElement("li");li.className="task"+(t.done?" done":"");
+      const over=!t.done&&t.due&&t.due<todayStr();
+      let dueHtml=t.due?`<span class="due ${over?"over":""}">${t.due}</span>`:"";
+      if(t.remind)dueHtml+=`<span class="due">${t.remind}</span>`;
+      const editing=editingId===t.id;
+      li.innerHTML=`<input type="checkbox" class="cb" ${t.done?"checked":""} onchange="toggle('${t.id}')">`+
+        (editing
+          ? `<input class="edit-input" id="edit-${t.id}">`
+          : `<span class="title">${escapeHtml(t.title)}</span>`)+
+        (t.prio?`<span class="tag ${t.prio}">${prioLabel[t.prio]}</span>`:"")+
+        (t.cat?`<span class="tag cat">${t.cat}</span>`:"")+dueHtml+
+        (editing
+          ? `<span class="actions"><button class="icon-btn" onclick="commitEdit('${t.id}')" title="保存"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></button></span>`
+          : `<span class="actions">`+
+              `<button class="icon-btn" onclick="move('${t.id}',-1)" title="上移"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg></button>`+
+              `<button class="icon-btn" onclick="move('${t.id}',1)" title="下移"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`+
+              `<button class="icon-btn" onclick="editTask('${t.id}')" title="编辑"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>`+
+              `<button class="icon-btn" onclick="remove('${t.id}')" title="删除"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>`+
+            `</span>`);
+      if(editing){
+        const inp=$("edit-"+t.id);
+        inp.value=t.title;
+        inp.onkeydown=e=>{ if(e.key==="Enter"){e.preventDefault();commitEdit(t.id);} else if(e.key==="Escape"){cancelEdit();} };
+        inp.onblur=()=>commitEdit(t.id);
+        inp.focus(); inp.select();
+      }
+      list.appendChild(li);
+    }
+    /* KPI */
+    $("stat-total").textContent=tasks.length;
+    $("stat-active").textContent=tasks.filter(t=>!t.done).length;
+    $("stat-done").textContent=tasks.filter(t=>t.done).length;
+    $("stat-overdue").textContent=tasks.filter(t=>!t.done&&t.due&&t.due<todayStr()).length;
+    renderHero();
+    checkReminders();
+  }
+
+  function checkReminders(){
+    const now=(()=>{const d=new Date();return d.getHours()*60+d.getMinutes();})();
+    const due=tasks.filter(x=>!x.done&&x.remind&&((+x.remind.split(":")[0])*60+(+x.remind.split(":")[1]))<=now);
+    if(due.length&&Notification&&Notification.permission==="granted")due.forEach(x=>{try{new Notification("待办提醒",{body:x.title});}catch(e){}});
+  }
+  function askNotify(){if(Notification&&Notification.permission==="default")Notification.requestPermission();}
+
+  /* ---------- 关注词 ---------- */
+  function persistFollow(){localStorage.setItem(IKEY,JSON.stringify(follow));renderFollow();}
+  function addFollow(k){k=k.trim();if(!k||follow.includes(k))return;follow.push(k);persistFollow();renderBrief();}
+  function removeFollow(k){follow=follow.filter(x=>x!==k);persistFollow();renderBrief();}
+  function renderFollow(){
+    const box=$("interests");box.innerHTML="";
+    if(!follow.length){box.innerHTML='<span style="color:var(--muted);font-size:13px">还没有关注词，加几个你感兴趣的方向</span>';return;}
+    follow.forEach(k=>{
+      const el=document.createElement("span");el.className="interest";
+      el.innerHTML=`<b>${escapeHtml(k)}</b><span class="x" onclick="removeFollow('${escapeHtml(k)}')">×</span>`;
+      box.appendChild(el);
+    });
+  }
+  function matchFollow(t){return follow.some(k=>t.title.includes(k)||(t.summary||"").includes(k));}
+
+  /* ---------- 时间 ---------- */
+  function relTime(iso){
+    if(!iso)return "";
+    const d=new Date(iso);const bj=new Date(d.getTime()+8*3600*1000);
+    const diff=(Date.now()-d.getTime())/1000;
+    if(diff<3600)return Math.max(1,Math.floor(diff/60))+" 分钟前";
+    if(diff<86400)return Math.floor(diff/3600)+" 小时前";
+    const m=bj.getMonth()+1,day=bj.getDate(),h=String(bj.getHours()).padStart(2,"0"),mi=String(bj.getMinutes()).padStart(2,"0");
+    if(diff<86400*2)return "昨天 "+h+":"+mi;
+    return m+"/"+day+" "+h+":"+mi;
+  }
+
+  /* ---------- 晨报 ---------- */
+  let cache=JSON.parse(localStorage.getItem(NEWSKEY)||"null");
+  async function loadBrief(){
+    $("brief-meta").textContent="数据来自 aihot.virxact.com · 正在加载…";
+    // 优先用本地快照 news-data.js（每日自动任务刷新；离线也可用）
+    try{
+      const r=await fetch("news-data.js?t="+Date.now(),{cache:"no-store"});
+      if(r.ok){
+        const txt=await r.text();
+        const m=txt.match(/window\.AI_NEWS\s*=\s*(\{[\s\S]*\})\s*;/);
+        if(m){
+          const d=JSON.parse(m[1]);
+          const items=(d.items||[]).map(it=>({title:it.title,source:it.source,summary:it.summary,url:it.url,category:it.cat,publishedAt:undefined}));
+          cache={t:Date.now(),items};
+          localStorage.setItem(NEWSKEY,JSON.stringify(cache));
+          $("brief-meta").textContent=`数据来自 ${d.source||"AIHOT"} · 每日精选 · 共 ${items.length} 条（快照 ${d.date}）`;
+          renderBrief();
+          return;
+        }
+      }
+    }catch(e){ /* 本地快照不可用，回退实时接口 */ }
+    // 回退：实时接口
+    try{
+      const r=await fetch("https://aihot.virxact.com/api/public/items?mode=selected&take=60");
+      const j=await r.json();
+      const items=j.items||[];
+      cache={t:Date.now(),items};
+      localStorage.setItem(NEWSKEY,JSON.stringify(cache));
+      renderBrief();
+    }catch(e){
+      if(cache&&cache.items&&cache.items.length){renderBrief("（离线缓存）");}
+      else {renderSample();}
+      $("brief-meta").textContent="数据来自 aihot.virxact.com · 离线（接口暂不可达）";
+      $("news-banner").style.display="block";
+      $("news-banner").textContent="实时资讯拉取失败，已显示缓存/示例内容。请检查网络或稍后刷新。";
+    }
+  }
+  function renderBrief(suffix=""){
+    const wrap=$("brief");wrap.innerHTML="";
+    if(!cache||!cache.items){wrap.innerHTML='<div class="empty">暂无资讯</div>';return;}
+    let items=cache.items;
+    if(newsTab==="rec"){const m=items.filter(matchFollow);if(m.length)items=m;}
+    $("brief-meta").textContent=`数据来自 aihot.virxact.com · 共 ${items.length} 条${suffix}`;
+    const order=["ai-models","ai-products","industry","paper","tip"];
+    let any=false;
+    for(const c of order){
+      const list=items.filter(it=>it.category===c);
+      if(!list.length)continue;
+      any=true;
+      const sec=document.createElement("div");sec.className="section";
+      sec.innerHTML=`<h3><span class="sec-dot" style="background:${CATCOLOR[c]}"></span>${CAT[c]}（${list.length}）</h3>`;
+      list.forEach(it=>{
+        const hit=matchFollow(it);
+        const div=document.createElement("div");div.className="news"+(hit?" hot":"");
+        const sum=it.summary?`<div class="sum">${escapeHtml(it.summary)}</div>`:"";
+        div.innerHTML=`<a href="${escapeHtml(it.url)}" target="_blank" rel="noopener">${escapeHtml(it.title)}</a>`+
+          `<div class="meta"><span>${escapeHtml(it.source||"")}</span><span>${relTime(it.publishedAt)}</span>${hit?'<span style="color:var(--high);font-weight:700">★ 关注</span>':""}</div>`+sum;
+        sec.appendChild(div);
+      });
+      wrap.appendChild(sec);
+    }
+    if(!any)wrap.innerHTML='<div class="empty">这一分类下暂无内容，换个标签或刷新</div>';
+  }
+  function renderSample(){
+    cache={t:Date.now(),items:[
+      {title:"（示例）Claude 网络安全能力扩展至更多防御者",source:"Claude Blog",publishedAt:"2026-08-21T17:58:00Z",summary:"Anthropic 推出 Defender Advantage Fund，资助开源安全修复。",category:"ai-products"},
+      {title:"（示例）DeepSeek-V4-Flash-Vision-Exp 发布",source:"DeepSeek",publishedAt:"2026-08-21T09:26:00Z",summary:"实验性多模态视觉理解模型上线 API。",category:"ai-models"},
+      {title:"（示例）AI 原生 SDLC 实战手册",source:"Claude Blog",publishedAt:"2026-08-21T14:28:00Z",summary:"Anthropic 提出将 AI 嵌入软件开发生命周期。",category:"tip"}
+    ]};
+    renderBrief("（离线示例）");
+  }
+
+  /* ---------- 备份 ---------- */
+  function collectLocal(prefix){const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(prefix))o[k]=localStorage.getItem(k);}return o;}
+  function restoreLocal(obj){if(!obj)return;Object.keys(obj).forEach(k=>localStorage.setItem(k,obj[k]));}
+  $("export").onclick=()=>{const b={tasks,follow,brief:collectLocal("wb_brief_"),summary:collectLocal("wb_summary_")};const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(b,null,2)]));a.download="workbench-backup.json";a.click();};
+  $("import").onclick=()=>$("file").click();
+  $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);if(d.tasks){tasks=d.tasks;if(d.follow)follow=d.follow;save();localStorage.setItem(IKEY,JSON.stringify(follow));restoreLocal(d.brief);restoreLocal(d.summary);render();renderFollow();renderBrief();initBrief();initSummary();alert("导入成功，共 "+tasks.length+" 条");}}catch(err){alert("文件格式错误");}};rd.readAsText(f);};
+  $("clear-sample").onclick=()=>{tasks=tasks.filter(t=>!["1","2","3","4"].includes(t.id));localStorage.removeItem(SEED);save();render();};
+  $("clear-all").onclick=()=>{if(confirm("此操作非常危险，可能导致不可逆的数据丢失！\n将清空全部待办、关注词、晨报与小结，确定继续？")){tasks=[];follow=[];localStorage.removeItem(SEED);localStorage.removeItem(IKEY);Object.keys(collectLocal("wb_brief_")).forEach(k=>localStorage.removeItem(k));Object.keys(collectLocal("wb_summary_")).forEach(k=>localStorage.removeItem(k));save();render();renderFollow();renderBrief();initBrief();initSummary();}};
+
+  /* 事件 */
+  $("add").onclick=()=>{addTask();askNotify();};
+  $("title").addEventListener("keydown",e=>{if(e.key==="Enter"){addTask();askNotify();}});
+  $("add-interest").onclick=()=>{addFollow($("newinterest").value);$("newinterest").value="";};
+  $("newinterest").addEventListener("keydown",e=>{if(e.key==="Enter"){addFollow($("newinterest").value);$("newinterest").value="";}});
+  $("search").addEventListener("input",e=>{searchText=e.target.value;render();});
+  document.querySelectorAll(".chip[data-f]").forEach(c=>c.onclick=()=>{document.querySelectorAll(".chip[data-f]").forEach(x=>x.classList.remove("active"));c.classList.add("active");filter=c.dataset.f;render();});
+  document.querySelectorAll(".chip[data-c]").forEach(c=>c.onclick=()=>{const a=c.classList.contains("active");document.querySelectorAll(".chip[data-c]").forEach(x=>x.classList.remove("active"));catFilter=a?null:c.dataset.c;if(!a)c.classList.add("active");render();});
+  document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));t.classList.add("active");newsTab=t.dataset.tab;renderBrief();});
+  $("refresh-news").onclick=loadBrief;
+
+  /* 手机版：优先跳转 mobile.html（真手机版），禁用 iframe 的环境也能用 */
+  function openPhonePreview(){
+    // 优先：直接打开独立的手机版页面（和桌面版共享同步数据）
+    const mUrl=new URL("mobile.html",location.href);
+    // 若当前是同步部署环境，带上同步参数，保证同一份数据
+    if(/[?&]sync=/.test(location.search)) mUrl.searchParams.set("sync",new URLSearchParams(location.search).get("sync"));
+    window.open(mUrl.toString(),"_blank","noopener");
+    return;
+  }
+  function closePhonePreview(){ $("phone-overlay").classList.remove("show"); }
+  $("btn-phone").onclick=openPhonePreview;
+  $("pf-close").onclick=closePhonePreview;
+  $("phone-overlay").onclick=e=>{ if(e.target===$("phone-overlay")) closePhonePreview(); };
+  document.addEventListener("keydown",e=>{ if(e.key==="Escape") closePhonePreview(); });
+
+  /* 天气状态：提前到顶层调用之前声明，供 renderHero / loadWeather 同步访问（避免暂时性死区） */
+  const WX_LOC_KEY='wb_wx_loc';
+  const WX={lat:1.3521,lon:103.8198,name:'Singapore 默认'};
+
+  setGreet();renderFollow();render();loadBrief();
+  initBrief();initSummary();scheduleHeroRefresh();
+
+  /* ===== 出门助手：天气 + 出门必带 ===== */
+  function wxWeatherCode(c){return({0:'晴',1:'少云',2:'多云',3:'阴',45:'雾',48:'雾凇',51:'小毛毛雨',53:'毛毛雨',55:'大毛毛雨',61:'小雨',63:'中雨',65:'大雨',71:'小雪',73:'中雪',75:'大雪',80:'小阵雨',81:'阵雨',82:'强阵雨',95:'雷暴',96:'雷暴+冰雹',99:'雷暴+大冰雹'})[c]||'未知'}
+  function wxLoadLoc(){
+    try{
+      const j=JSON.parse(localStorage.getItem(WX_LOC_KEY)||'null');
+      if(j&&typeof j.lat==='number'){WX.lat=j.lat;WX.lon=j.lon;WX.name=j.name||(j.lat.toFixed(3)+','+j.lon.toFixed(3));}
+    }catch(e){}
+  }
+  function wxSaveLoc(){localStorage.setItem(WX_LOC_KEY,JSON.stringify({lat:WX.lat,lon:WX.lon,name:WX.name}));}
+  function wxRenderBars(probs,hours){
+    const wrap=document.getElementById('wx-bars');wrap.innerHTML='';
+    probs.forEach((p,i)=>{
+      const b=document.createElement('div');
+      b.className='wx-bar'+(p>=60?' hi':p>=30?' mi':'');
+      b.style.height=Math.max(6,p*0.55)+'px';
+      b.innerHTML='<i>'+p+'%</i><span>'+hours[i]+'</span>';
+      wrap.appendChild(b);
+    });
+  }
+  function wxRecommend(nowProb,maxProb,tMax,uvMax,heavy){
+    const items=[];
+    if(maxProb>=60||nowProb>=50)items.push({t:'雨伞/雨衣'});
+    if(heavy)items.push({t:'防滑鞋'});
+    if((uvMax||0)>=8)items.push({t:'防晒霜'});
+    if((tMax||0)>=33)items.push({t:'饮用水'});
+    const box=document.getElementById('out-list');
+    if(!items.length){box.innerHTML='<span style="font-size:13px;color:var(--muted)">今天好像没什么必带的，轻装出门～</span>';return;}
+    box.innerHTML='';
+    items.forEach(it=>{const s=document.createElement('span');s.className='out-chip';s.textContent=it.t;box.appendChild(s);});
+  }
+  async function loadWeather(){
+    wxLoadLoc();
+    document.getElementById('wx-loc').textContent=WX.name;
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${WX.lat}&longitude=${WX.lon}&current=temperature_2m,weather_code,precipitation_probability&hourly=precipitation_probability,weather_code&daily=uv_index_max,temperature_2m_max,precipitation_probability_max&timezone=auto&forecast_days=1`;
+    try{
+      const r=await fetch(url);
+      if(!r.ok)throw new Error('http '+r.status);
+      const d=await r.json();
+      const cur=d.current||{};
+      const curProb=cur.precipitation_probability??0;
+      const t=Math.round(cur.temperature_2m??0);
+      weatherCache={temp:t,desc:wxWeatherCode(cur.weather_code),prob:curProb};
+      renderHero();
+      document.getElementById('wx-temp').textContent=t+'°';
+      document.getElementById('wx-desc').textContent=wxWeatherCode(cur.weather_code);
+      const pn=document.getElementById('wx-prob-now');
+      pn.textContent=curProb+'%';
+      const pEl=document.getElementById('wx-prob');
+      pEl.classList.remove('hi','mi');if(curProb>=60)pEl.classList.add('hi');else if(curProb>=30)pEl.classList.add('mi');
+      const maxProb=d.daily?.precipitation_probability_max?.[0]??0;
+      const maxH=d.hourly?.precipitation_probability??[];
+      const maxTime=d.hourly?.time??[];
+      let peakH='--',peakV=maxProb;
+      maxH.forEach((v,i)=>{if(v>peakV){peakV=v;peakH=maxTime[i].slice(11,16);}});
+      document.getElementById('wx-prob-max').textContent=maxProb+'%（约 '+peakH+'）';
+      const start=new Date().getHours();
+      const probs=[],hours=[];
+      for(let i=start;i<start+12&&i<maxH.length;i++){probs.push(maxH[i]??0);hours.push(maxTime[i].slice(11,16));}
+      wxRenderBars(probs,hours);
+      const tMax=Math.round(d.daily?.temperature_2m_max?.[0]??0);
+      const uvMax=Math.round(d.daily?.uv_index_max?.[0]??0);
+      const heavy=(cur.weather_code>=95);
+      wxRecommend(curProb,maxProb,tMax,uvMax,heavy);
+    }catch(e){
+      document.getElementById('wx-desc').textContent='天气加载失败（'+e.message+'）';
+    }
+  }
+  document.addEventListener('DOMContentLoaded',()=>{
+    const locBtn=document.getElementById('wx-locate');
+    const refBtn=document.getElementById('wx-refresh');
+    if(locBtn)locBtn.onclick=()=>{
+      if(!navigator.geolocation){alert('浏览器不支持定位');return;}
+      navigator.geolocation.getCurrentPosition(p=>{
+        WX.lat=+p.coords.latitude.toFixed(4);WX.lon=+p.coords.longitude.toFixed(4);
+        WX.name='当前位置（'+WX.lat+', '+WX.lon+'）';wxSaveLoc();loadWeather();
+      },err=>alert('定位失败：'+err.message));
+    };
+    if(refBtn)refBtn.onclick=loadWeather;
+  });
+
+  /* ===== 巴士 iframe 槽位 ===== */
+  const BUS_URL_DEFAULT='https://www.bus.gov.sg/stops/52359';
+  const BUS_URL_KEY='wb_bus_url';
+  function initBusFrame(){
+    const wrap=document.getElementById('bus-frame-wrap');
+    let url=localStorage.getItem(BUS_URL_KEY)||BUS_URL_DEFAULT;
+    // 兼容旧的占位 URL，自动迁移到 bus.gov.sg 实时页
+    if(url.includes('YOUR-WORKER')||url.includes('PASTE_WIDGET_TOKEN')||url.includes('xxx')){
+      url=BUS_URL_DEFAULT;localStorage.setItem(BUS_URL_KEY,url);
+    }
+    const openBtn=document.getElementById('bus-open');
+    if(openBtn){openBtn.href=url;openBtn.textContent=(url.includes('bus.gov.sg')?'打开 bus.gov.sg 实时到站 ↗':'打开自定义到站页 ↗');}
+    const iframe=document.createElement('iframe');
+    iframe.src=url;iframe.title='232 巴士到站时间';
+    iframe.allow='geolocation';iframe.loading='lazy';
+    iframe.referrerPolicy='no-referrer';
+    wrap.innerHTML='';wrap.appendChild(iframe);
+    const status=document.getElementById('bus-status');
+    if(status)status.textContent=url.includes('bus.gov.sg')?'bus.gov.sg 实时':'已接入自定义源';
+  }
+  function setBusUrl(u){
+    localStorage.setItem(BUS_URL_KEY,u);
+    initBusFrame();
+  }
+  /* 天气与巴士依赖上面的 const，必须在声明之后再初始化（避免暂时性死区报错） */
+  loadWeather();
+  initBusFrame();
+
+  /* ===== 跨设备同步钩子（sync.js 在拉取后调用，刷新界面） ===== */
+  window.__wbReload=function(){
+    try{ tasks=JSON.parse(localStorage.getItem(KEY)||"[]"); }catch(e){}
+    try{ follow=JSON.parse(localStorage.getItem(IKEY)||"[]"); }catch(e){}
+    render(); renderFollow(); renderHero();
+    try{ initBrief(); }catch(e){}
+    try{ initSummary(); }catch(e){}
+  };
+  window.__wbSeedIfEmpty=function(){
+    try{ const ex=JSON.parse(localStorage.getItem(KEY)||"[]"); if(!localStorage.getItem(SEED)&&ex.length===0) seed(); }catch(e){}
+  };
+  (function(){
+    const sp=document.querySelector('.sync');
+    if(sp){ sp.style.cursor='pointer'; sp.title='点击立即同步'; sp.onclick=()=>{ if(window.WB_Sync){ window.WB_Sync.push(); window.WB_Sync.pull(); } }; }
+  })();
+</script>
+
+<!-- 时代少年团动态：数据由 tnt_fetch.py 写入 tnt-data.js（脚本可经 file:// 直接加载，无需服务器） -->
+<script src="tnt-data.js"></script>
+<script>
+(function(){
+  const T = window.TNT_DATA;
+  const biliList = document.getElementById('tnt-bili-list');
+  const wbList   = document.getElementById('tnt-wb-list');
+  const biliLink = document.getElementById('tnt-bili-link');
+  const wbLink   = document.getElementById('tnt-wb-link');
+  const updated  = document.getElementById('tnt-updated');
+
+  function esc(s){ return (s==null?'':(''+s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function fmtCount(n){ n = Number(n)||0; if(n>=10000) return (n/10000).toFixed(n>=100000?0:1)+'万'; return ''+n; }
+  function relTime(ts){
+    const diff = Math.floor(Date.now()/1000) - (ts||0);
+    if(diff<3600) return Math.max(1,Math.floor(diff/60))+'分钟前';
+    if(diff<86400) return Math.floor(diff/3600)+'小时前';
+    if(diff<86400*30) return Math.floor(diff/86400)+'天前';
+    const d=new Date(ts*1000); return (d.getMonth()+1)+'月'+d.getDate()+'日';
+  }
+  function el(html){ const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstChild; }
+
+  if(!T){
+    biliList.innerHTML='<div class="tnt-note">尚未生成数据。请运行 <b>tnt_fetch.py</b> 生成 tnt-data.js（已为你设置每日自动更新）。</div>';
+    wbList.innerHTML='<div class="tnt-note">同上。</div>';
+    return;
+  }
+
+  if(T.updatedAt){
+    const d=new Date(T.updatedAt*1000);
+    updated.textContent='更新于 '+(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  }
+
+  // ===== B站 =====
+  const b = T.bilibili||{};
+  if(b.link) biliLink.href = b.link;
+  if(b.ok && b.videos && b.videos.length){
+    b.videos.forEach(function(v){
+      const thumb = v.pic ? '<img class="tnt-thumb" loading="lazy" src="'+esc(v.pic)+'" alt="">' : '<div class="tnt-thumb-ph"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg></div>';
+      const tag = v.variety ? '<span class="tnt-tag">团综</span>' : '';
+      const item = el(
+        '<a class="tnt-item" href="'+esc(v.link)+'" target="_blank" rel="noopener">'+
+          thumb+
+          '<div class="tnt-body">'+
+            '<div class="tnt-title">'+tag+esc(v.title)+'</div>'+
+            '<div class="tnt-meta"><span>'+relTime(v.created)+'</span>'+
+            '<span>播放 <b>'+fmtCount(v.play)+'</b></span>'+
+            '<span>弹幕 '+fmtCount(v.danmaku)+'</span>'+
+            '<span>'+(v.duration||'')+'</span></div>'+
+          '</div>'+
+        '</a>');
+      biliList.appendChild(item);
+    });
+  } else {
+    biliList.innerHTML='<div class="tnt-note">'+(esc(b.reason)||'暂无可显示内容')+'<br>官方空间：<a href="'+esc(b.link||'#')+'" target="_blank" rel="noopener">'+esc(b.link||'')+'</a></div>';
+  }
+
+  // ===== 微博 =====
+  const w = T.weibo||{};
+  if(w.link) wbLink.href = w.link;
+  if(w.ok && w.posts && w.posts.length){
+    w.posts.forEach(function(p){
+      const item = el(
+        '<a class="tnt-item" href="'+esc(p.link)+'" target="_blank" rel="noopener" style="align-items:flex-start">'+
+          '<div class="tnt-body">'+
+            '<div class="tnt-title" style="font-weight:600">'+esc(p.user?('@'+p.user+'：'):'')+esc(p.text)+'</div>'+
+            '<div class="tnt-meta"><span>'+(esc(p.created)||'')+'</span>'+
+            '<span>转发 '+fmtCount(p.reposts)+'</span>'+
+            '<span>评论 '+fmtCount(p.comments)+'</span>'+
+            '<span>赞 '+fmtCount(p.likes)+'</span></div>'+
+          '</div>'+
+        '</a>');
+      wbList.appendChild(item);
+    });
+  } else {
+    wbList.innerHTML='<div class="tnt-note">'+(esc(w.reason)||'暂无可显示内容')+'<br>可直接去微博查看：<a href="'+esc(w.link||'#')+'" target="_blank" rel="noopener">'+esc(w.link||'')+'</a></div>';
+  }
+
+  // 浏览器无法直连 B站/微博（无 CORS），刷新需运行脚本；给出明确提示
+  const btn = document.getElementById('tnt-refresh');
+  if(btn) btn.addEventListener('click', function(){
+    updated.textContent='请运行 tnt_fetch.py 刷新（已设置每日自动更新）';
+    updated.style.color='var(--accent)';
+  });
+})();
+</script>
+</body>
+</html>

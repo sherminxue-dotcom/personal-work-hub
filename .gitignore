@@ -1,0 +1,28 @@
+# 构建/依赖缓存
+.wrangler/
+node_modules/
+__pycache__/
+*.pyc
+
+# 本地备份（非部署产物）
+*.bak
+
+# 环境变量 / 密钥 / 敏感信息（绝不能上传）
+.env
+.env.*
+*.local
+.dev.vars
+*.key
+*.pem
+*.p12
+*.pfx
+secrets.json
+credentials.json
+
+# 本地 IDE / Agent 运行时状态
+.workbuddy/
+
+# 调试截图与临时产物（非部署文件）
+_shot_*.png
+_check_online*.js
+index.orig.html

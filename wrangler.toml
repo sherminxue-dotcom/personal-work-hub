@@ -1,0 +1,18 @@
+# Cloudflare Pages 项目配置（工作台 · 跨设备同步）
+# 部署：在 personal-work-hub 目录执行
+#   1) wrangler login
+#   2) wrangler kv namespace create WORKBENCH   # 复制返回的 id 填到下方
+#   3) wrangler pages deploy . --project-name workbench-sync
+name = "workbench-sync"
+compatibility_date = "2024-09-23"
+
+# 静态文件输出目录（Pages 部署用）
+pages_build_output_dir = "./"
+
+# Pages Functions 用的 KV 命名空间（全局共享状态）
+[[kv_namespaces]]
+binding = "WORKBENCH"
+id = "f838ac33994f4411945a9cdf9eb372bf"
+
+# 可选：绑定自定义域名（在 Cloudflare 仪表盘 Pages → 自定义域 添加）
+# 未绑定前默认 *.pages.dev 已可在任意网络访问
